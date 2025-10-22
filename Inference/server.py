@@ -61,11 +61,6 @@ class ErrorResponse(BaseModel):
     message: str
 
 def normalize_landmarks(landmarks):
-    """
-    Chuẩn hoá landmarks giống như trong training
-    Input: 42 giá trị (21 điểm × 2 tọa độ x,y)
-    Output: 42 giá trị đã chuẩn hoá
-    """
     # Tách x và y
     x_coords = landmarks[::2]   # [0, 2, 4, ...]
     y_coords = landmarks[1::2]  # [1, 3, 5, ...]
@@ -84,21 +79,6 @@ def normalize_landmarks(landmarks):
 
 @app.post('/predict', response_model=PredictionResponse)
 async def predict(request: LandmarksRequest):
-    """
-    API endpoint để nhận landmarks và trả về prediction
-    
-    Request Body:
-    {
-        "landmarks": [x1, y1, x2, y2, ..., x21, y21]  # 42 giá trị
-    }
-    
-    Response:
-    {
-        "prediction": "5",
-        "confidence": 0.95,
-        "all_probabilities": {...}
-    }
-    """
     try:
         # Check if model is loaded
         if model is None:
@@ -173,22 +153,6 @@ async def root():
         'model_loaded': model is not None
     }
 
-if __name__ == '__main__':
-    import uvicorn
-    print("=" * 50)
-    print("🚀 Hand Gesture Recognition Backend Server (FastAPI)")
-    print("=" * 50)
-    print(f"📍 Server: http://localhost:5000")
-    print(f"📚 API Docs: http://localhost:5000/docs")
-    print(f"📊 Model: {MODEL_PATH}")
-    print(f"✅ Model status: {'Loaded' if model else 'Not loaded'}")
-    print("=" * 50)
-    print("\n💡 Endpoints:")
-    print("   POST /predict - Predict gesture")
-    print("   GET  /health  - Health check")
-    print("   GET  /        - API info")
-    print("   GET  /docs    - Swagger UI documentation")
-    print("\n🌐 Open index.html in browser to test client\n")
-    
+if __name__ == '__main__': 
     # Run FastAPI server with uvicorn
     uvicorn.run(app, host="0.0.0.0", port=5000)
