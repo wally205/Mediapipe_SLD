@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sign Language Detection</title>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+    <!-- OpenCV.js - equivalent to cv2 in Python -->
+    <script async src="https://docs.opencv.org/4.8.0/opencv.js" onload="onOpenCvReady();" type="text/javascript"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+
+        .container {
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            padding: 30px;
+            max-width: 900px;
+            width: 100%;
+        }
+
+        h1 {
+            text-align: center;
+            color: #333;
+            margin-bottom: 10px;
+            font-size: 2em;
+        }
+
+        .subtitle {
+            text-align: center;
+            color: #666;
+            margin-bottom: 30px;
+            font-size: 0.9em;
+        }
+
+        .video-container {
+            position: relative;
+            width: 100%;
+            max-width: 640px;
+            margin: 0 auto 20px;
+            border-radius: 15px;
+            overflow: hidden;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+        }
+
+        #videoElement {
+            display: none;
+        }
+
+        #canvasElement {
+            width: 100%;
+            height: auto;
+            display: block;
+            /* Không cần CSS transform vì OpenCV.js đã flip */
+        }
+
+        .result-panel {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 25px;
+            border-radius: 15px;
+            margin-bottom: 20px;
+            text-align: center;
+        }
+
+        .prediction {
+            font-size: 3em;
+            font-weight: bold;
+            margin: 10px 0;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.3);
+        }
+
+        .confidence {
+            font-size: 1.2em;
+            opacity: 0.9;
+        }
+
+        .status {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+        }
+
+        .status-item {
+            display: flex;
+            justify-content: space-between;
+            margin: 8px 0;
+            color: #333;
+        }
+
+        .status-label {
+            font-weight: 600;
+        }
+
+        .status-value {
+            color: #667eea;
+            font-weight: bold;
+        }
+
+        .status-value.active {
+            color: #28a745;
+        }
+
+        .status-value.inactive {
+            color: #dc3545;
+        }
+
+        .controls {
+            display: flex;
+            gap: 10px;
+            justify-content: center;
+            flex-wrap: wrap;
+        }
+
+        button {
+            padding: 12px 24px;
+            font-size: 1em;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            font-weight: 600;
+        }
+
+        .btn-primary {
+            background: #667eea;
+            color: white;
+        }
+
+        .btn-primary:hover {
+            background: #5568d3;
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(102, 126, 234, 0.4);
+        }
+
+        .btn-secondary {
+            background: #6c757d;
+            color: white;
+        }
+
+        .btn-secondary:hover {
+            background: #5a6268;
+            transform: translateY(-2px);
+        }
+
+        .btn-success {
+            background: #28a745;
+            color: white;
+        }
+
+        .btn-success:hover {
+            background: #218838;
+            transform: translateY(-2px);
+        }
+
+        .loading {
+            text-align: center;
+            padding: 20px;
+            color: #667eea;
+            font-weight: 600;
+        }
+
+        .error {
+            background: #f8d7da;
+            color: #721c24;
+            padding: 15px;
+            border-radius: 10px;
+            margin: 10px 0;
+            border: 1px solid #f5c6cb;
+        }
+
+        .info {
+            background: #d1ecf1;
+            color: #0c5460;
+            padding: 15px;
+            border-radius: 10px;
+            margin: 10px 0;
+            border: 1px solid #bee5eb;
+            font-size: 0.9em;
+        }
+
+        .landmarks-info {
+            font-size: 0.85em;
+            color: #666;
+            text-align: center;
+            margin-top: 10px;
+        }
+
+        @media (max-width: 768px) {
+            .container {
+                padding: 20px;
+            }
+
+            h1 {
+                font-size: 1.5em;
+            }
+
+            .prediction {
+                font-size: 2em;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Sign Language Detection</h1>
+
+        <div class="info">
+            <strong> Hướng dẫn:</strong> Đưa bàn tay vào khung hình để nhận diện cử chỉ (0-9). 
+            Hệ thống sẽ tự động gửi landmarks về server để dự đoán.
+        </div>
+
+        <div class="video-container">
+            <video id="videoElement" playsinline></video>
+            <canvas id="canvasElement"></canvas>
+        </div>
+
+        <div class="result-panel">
+            <div>Dự đoán hiện tại:</div>
+            <div class="prediction" id="prediction">--</div>
+            <div class="confidence" id="confidence">Độ tin cậy: --</div>
+        </div>
+
+        <div class="status">
+            <div class="status-item">
+                <span class="status-label"> Camera:</span>
+                <span class="status-value" id="cameraStatus">Chưa kết nối</span>
+            </div>
+            <div class="status-item">
+                <span class="status-label"> Phát hiện tay:</span>
+                <span class="status-value" id="handStatus">Không</span>
+            </div>
+            <div class="status-item">
+                <span class="status-label"> Backend:</span>
+                <span class="status-value" id="backendStatus">Chưa kết nối</span>
+            </div>
+            <div class="status-item">
+                <span class="status-label"> Landmarks:</span>
+                <span class="status-value" id="landmarksCount">0/21</span>
+            </div>
+        </div>
+
+        <div class="controls">
+            <button class="btn-primary" id="startBtn" onclick="startCamera()">▶️ Bật Camera</button>
+            <button class="btn-secondary" id="stopBtn" onclick="stopCamera()" disabled>⏹️ Tắt Camera</button>
+            <button class="btn-success" id="testBtn" onclick="testBackend()"> Test Backend</button>
+        </div>
+
+        <div id="errorMsg"></div>
+        
+        <div class="landmarks-info">
+            MediaPipe Hands phát hiện 21 landmarks trên mỗi bàn tay
+        </div>
+    </div>
+
+    <script>
+        // OpenCV.js ready flag
+        let opencvReady = false;
+        
+        function onOpenCvReady() {
+            opencvReady = true;
+            console.log(' OpenCV.js loaded successfully');
+            console.log(' OpenCV version:', cv.getBuildInformation());
+        }
+
+        // API Backend endpoint
+        const API_URL = 'http://localhost:5000/predict';
+
+        // Smoothing buffer - giống Python deque(maxlen=7)
+        const recentPredictions = [];
+        const MAX_PREDICTIONS = 7;
+
+        // MediaPipe Hands setup
+        const videoElement = document.getElementById('videoElement');
+        const canvasElement = document.getElementById('canvasElement');
+        const canvasCtx = canvasElement.getContext('2d');
+
+        let camera = null;
+        let hands = null;
+        let isRunning = false;
+
+        // Initialize MediaPipe Hands
+        function initMediaPipe() {
+            hands = new Hands({
+                locateFile: (file) => {
+                    return `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`;
+                }
+            });
+
+            hands.setOptions({
+                maxNumHands: 1,
+                modelComplexity: 1,
+                minDetectionConfidence: 0.5,
+                minTrackingConfidence: 0.5
+            });
+
+            hands.onResults(onResults);
+        }
+
+        // Normalize landmarks - GIỐNG HỆT PYTHON
+        function normalizeLandmarks(landmarks, flipHorizontal = true) {
+            // Extract x, y coordinates (42 values total)
+            const landmarkCoords = [];
+            for (let i = 0; i < landmarks.length; i++) {
+                // Flip X coordinate để match cv2.flip(frame, 1) trong demo.py
+                // Khi flip frame → tay trái thành phải trong camera view
+                const x = flipHorizontal ? (1.0 - landmarks[i].x) : landmarks[i].x;
+                landmarkCoords.push(x);
+                landmarkCoords.push(landmarks[i].y);
+            }
+
+            if (landmarkCoords.length !== 42) {
+                console.warn('⚠️ Invalid landmark count:', landmarkCoords.length);
+                return null;
+            }
+
+            // Separate x and y coordinates - giống x_coords = landmark_coords[::2]
+            const x_coords = landmarkCoords.filter((_, idx) => idx % 2 === 0);
+            const y_coords = landmarkCoords.filter((_, idx) => idx % 2 === 1);
+
+            // Find min/max
+            const min_x = Math.min(...x_coords);
+            const max_x = Math.max(...x_coords);
+            const min_y = Math.min(...y_coords);
+            const max_y = Math.max(...y_coords);
+
+            const eps = 1e-6;
+
+            // Normalize - giống Python: (x - min_x) / (max_x - min_x + eps)
+            const norm_x = x_coords.map(x => (x - min_x) / (max_x - min_x + eps));
+            const norm_y = y_coords.map(y => (y - min_y) / (max_y - min_y + eps));
+
+            // Interleave x, y - giống zip(norm_x, norm_y)
+            const normalized = [];
+            for (let i = 0; i < norm_x.length; i++) {
+                normalized.push(norm_x[i]);
+                normalized.push(norm_y[i]);
+            }
+
+            return normalized;
+        }
+
+        // Smoothing prediction - giống Counter(recent_predictions).most_common(1)
+        function smoothPrediction(newPrediction) {
+            // Add to buffer
+            recentPredictions.push(newPrediction);
+            
+            // Keep only last MAX_PREDICTIONS - giống deque(maxlen=7)
+            if (recentPredictions.length > MAX_PREDICTIONS) {
+                recentPredictions.shift();
+            }
+
+            // Count occurrences - giống Counter
+            const counts = {};
+            recentPredictions.forEach(pred => {
+                counts[pred] = (counts[pred] || 0) + 1;
+            });
+
+            // Get most common - giống .most_common(1)[0][0]
+            let maxCount = 0;
+            let mostCommon = newPrediction;
+            for (const [pred, count] of Object.entries(counts)) {
+                if (count > maxCount) {
+                    maxCount = count;
+                    mostCommon = pred;
+                }
+            }
+
+            return mostCommon;
+        }
+
+        // Process results from MediaPipe
+        function onResults(results) {
+            // Clear canvas
+            canvasCtx.save();
+            canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+            
+            // Use OpenCV.js to flip frame for DISPLAY - giống cv2.flip(frame, 1)
+            if (opencvReady && typeof cv !== 'undefined') {
+                try {
+                    // Convert image to OpenCV Mat
+                    let src = cv.imread(results.image);
+                    let dst = new cv.Mat();
+                    
+                    // cv2.flip(frame, 1) equivalent - flip horizontal for display
+                    cv.flip(src, dst, 1);
+                    
+                    // Draw flipped image to canvas
+                    cv.imshow(canvasElement, dst);
+                    
+                    // Clean up
+                    src.delete();
+                    dst.delete();
+                } catch (e) {
+                    console.warn('OpenCV flip failed, using canvas transform:', e);
+                    // Fallback to canvas transform
+                    canvasCtx.translate(canvasElement.width, 0);
+                    canvasCtx.scale(-1, 1);
+                    canvasCtx.drawImage(results.image, 0, 0, canvasElement.width, canvasElement.height);
+                }
+            } else {
+                // Fallback if OpenCV not ready
+                canvasCtx.translate(canvasElement.width, 0);
+                canvasCtx.scale(-1, 1);
+                canvasCtx.drawImage(results.image, 0, 0, canvasElement.width, canvasElement.height);
+            }
+
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                // Get handedness và đảo ngược vì frame đã flip
+                let handedness = null;
+                if (results.multiHandedness && results.multiHandedness.length > 0) {
+                    const originalHand = results.multiHandedness[0].label;
+                    // Đảo ngược handedness vì frame đã flip
+                    // MediaPipe detect theo frame gốc, nhưng ta đã flip display
+                    handedness = originalHand === "Left" ? "Right" : "Left";
+                }
+
+                // Restore context sau khi OpenCV flip
+                canvasCtx.restore();
+                canvasCtx.save();
+
+                // Flip landmarks để match với frame đã flip
+                const flippedLandmarks = results.multiHandLandmarks[0].map(lm => ({
+                    x: 1.0 - lm.x,  // Flip X coordinate
+                    y: lm.y,
+                    z: lm.z
+                }));
+
+                // Draw landmarks với tọa độ đã flip (trên frame đã flip)
+                drawConnectors(canvasCtx, flippedLandmarks, HAND_CONNECTIONS, {color: '#00FF00', lineWidth: 2});
+                drawLandmarks(canvasCtx, flippedLandmarks, {color: '#FF0000', lineWidth: 1, radius: 3});
+
+                // Update status
+                document.getElementById('handStatus').textContent = 'Có';
+                document.getElementById('handStatus').className = 'status-value active';
+                document.getElementById('landmarksCount').textContent = '21/21';
+
+                // Extract landmarks và flip X để match với cv2.flip
+                const landmarks = results.multiHandLandmarks[0];
+                
+                // Normalize landmarks với flip - giống demo.py
+                const normalized = normalizeLandmarks(landmarks, true); // flip=true
+                if (normalized) {
+                    // Send normalized landmarks to backend
+                    sendToBackend(normalized, handedness);
+                }
+            } else {
+                document.getElementById('handStatus').textContent = 'Không';
+                document.getElementById('handStatus').className = 'status-value inactive';
+                document.getElementById('landmarksCount').textContent = '0/21';
+                document.getElementById('prediction').textContent = '--';
+                document.getElementById('confidence').textContent = 'Độ tin cậy: --';
+                
+                // Clear smoothing buffer when no hand detected
+                recentPredictions.length = 0;
+            }
+
+            canvasCtx.restore();
+        }
+
+        // Send landmarks to backend
+        async function sendToBackend(normalizedLandmarks, handedness) {
+            try {
+                const response = await fetch(API_URL, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ landmarks: normalizedLandmarks })
+                });
+
+                if (response.ok) {
+                    const data = await response.json();
+                    
+                    // Apply smoothing - GIỐNG PYTHON deque voting
+                    const smoothedPrediction = smoothPrediction(data.prediction);
+                    
+                    // Update prediction display with handedness
+                    const handLabel = handedness || '?';
+                    document.getElementById('prediction').textContent = 
+                        `${handLabel} hand | Pred: ${smoothedPrediction}`;
+                    document.getElementById('confidence').textContent = 
+                        `Độ tin cậy: ${(data.confidence * 100).toFixed(1)}%`;
+                    
+                    // Update backend status
+                    document.getElementById('backendStatus').textContent = 'Kết nối ✓';
+                    document.getElementById('backendStatus').className = 'status-value active';
+                } else {
+                    console.error('Backend error:', response.statusText);
+                    document.getElementById('backendStatus').textContent = 'Lỗi';
+                    document.getElementById('backendStatus').className = 'status-value inactive';
+                }
+            } catch (error) {
+                console.error('Error sending to backend:', error);
+                document.getElementById('backendStatus').textContent = 'Không kết nối';
+                document.getElementById('backendStatus').className = 'status-value inactive';
+            }
+        }
+
+        // Start camera
+        async function startCamera() {
+            try {
+                showError('');
+                
+                // Check OpenCV.js
+                if (!opencvReady) {
+                    showError('⏳ Đang tải OpenCV.js... Vui lòng đợi vài giây.', 'info');
+                    setTimeout(startCamera, 1000);
+                    return;
+                }
+                
+                // Initialize MediaPipe if not already
+                if (!hands) {
+                    initMediaPipe();
+                }
+
+                // Setup camera
+                camera = new Camera(videoElement, {
+                    onFrame: async () => {
+                        await hands.send({image: videoElement});
+                    },
+                    width: 640,
+                    height: 480
+                });
+
+                await camera.start();
+                
+                // Set canvas size
+                canvasElement.width = 640;
+                canvasElement.height = 480;
+
+                isRunning = true;
+                document.getElementById('cameraStatus').textContent = 'Đang chạy';
+                document.getElementById('cameraStatus').className = 'status-value active';
+                document.getElementById('startBtn').disabled = true;
+                document.getElementById('stopBtn').disabled = false;
+
+            } catch (error) {
+                console.error('Error starting camera:', error);
+                showError('❌ Không thể khởi động camera. Vui lòng kiểm tra quyền truy cập camera.');
+            }
+        }
+
+        // Stop camera
+        function stopCamera() {
+            if (camera) {
+                camera.stop();
+                camera = null;
+            }
+            
+            isRunning = false;
+            document.getElementById('cameraStatus').textContent = 'Đã dừng';
+            document.getElementById('cameraStatus').className = 'status-value inactive';
+            document.getElementById('startBtn').disabled = false;
+            document.getElementById('stopBtn').disabled = true;
+            document.getElementById('handStatus').textContent = 'Không';
+            document.getElementById('handStatus').className = 'status-value inactive';
+            
+            // Clear canvas
+            canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+        }
+
+        // Test backend connection
+        async function testBackend() {
+            try {
+                showError('');
+                
+                // Create dummy landmarks (21 points × 2 = 42 values)
+                const dummyLandmarks = Array(42).fill(0.5);
+                
+                const response = await fetch(API_URL, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ landmarks: dummyLandmarks })
+                });
+
+                if (response.ok) {
+                    const data = await response.json();
+                    showError(`✅ Backend kết nối thành công! Test prediction: ${data.prediction}`, 'success');
+                    document.getElementById('backendStatus').textContent = 'Kết nối ✓';
+                    document.getElementById('backendStatus').className = 'status-value active';
+                } else {
+                    showError('❌ Backend không phản hồi đúng. Kiểm tra server.', 'error');
+                }
+            } catch (error) {
+                showError('❌ Không thể kết nối backend. Đảm bảo server đang chạy trên http://localhost:5000', 'error');
+                console.error('Backend test error:', error);
+            }
+        }
+
+        // Show error message
+        function showError(message, type = 'error') {
+            const errorDiv = document.getElementById('errorMsg');
+            if (message) {
+                errorDiv.innerHTML = `<div class="${type}">${message}</div>`;
+            } else {
+                errorDiv.innerHTML = '';
+            }
+        }
+
+        // Initialize on page load
+        window.addEventListener('load', () => {
+            console.log(' Hand Gesture Recognition initialized');
+            console.log(' Using OpenCV.js for cv2.flip() equivalent');
+            console.log(' Normalization: Min-Max Bounding Box (giống Python)');
+            console.log(' Smoothing: deque(maxlen=7) với voting (giống Python)');
+            
+            if (opencvReady) {
+                showError(' OpenCV.js đã sẵn sàng! Nhấn "Test Backend" để kiểm tra server.', 'info');
+            } else {
+                showError(' Đang tải OpenCV.js... Vui lòng đợi.', 'info');
+            }
+        });
+
+        // Keyboard shortcuts - giống Python
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'q' || e.key === 'Q') {
+                stopCamera(); // Giống 'q' để quit trong Python
+            }
+            if (e.key === 'r' || e.key === 'R') {
+                // Reset smoothing buffer
+                recentPredictions.length = 0;
+                document.getElementById('prediction').textContent = 'Reset';
+                document.getElementById('confidence').textContent = '';
+                console.log(' Reset smoothing buffer');
+            }
+        });
+    </script>
+</body>
+</html>
